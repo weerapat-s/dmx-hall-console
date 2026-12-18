@@ -177,6 +177,28 @@ describe('engine', () => {
     e.apply({ t: 'cueSeek', time: 0.2 }); expect(f().cue).toBe(0);
   });
 
+  it('Beam movement runs live, records into a scene, and replays from the timeline', () => {
+    const { e, s } = fresh();
+    s.settings.sendUnverified = true;
+    const m = mh(s);
+    e.apply({ t: 'select', ids: [m.id] });
+    e.apply({ t: 'intensity', v: 1 });
+    e.apply({ t: 'moveSet', speed: 60, size: 40, spread: false });
+    e.apply({ t: 'moveStart', type: 'pan' });
+    const pans = () => { const k = s.fixtures.indexOf(m); const r: number[] = []; for (let n = 0; n < 60; n++) { e.tick(1 / 60); r.push(e.compose()[k].pan); } return r; };
+    const live = pans();
+    expect(Math.max(...live) - Math.min(...live)).toBeGreaterThan(60);     // ส่ายจริง ±40°
+    e.apply({ t: 'sceneRecord', slot: 50, name: 'หมุน' });
+    expect(s.scenes[50]?.move).toMatchObject({ type: 'pan', speed: 60, size: 40, spread: false, fixtures: [m.id] });
+    expect(e.frame(e.compose(), new Uint8Array(513)).progMove).toBeNull();
+    e.apply({ t: 'sceneReleaseAll' }); step(e, 5);
+    const still = pans(); expect(Math.max(...still) - Math.min(...still)).toBeLessThan(0.01);
+    e.apply({ t: 'cueAdd', slot: 50 }); e.apply({ t: 'cuePlay' }); step(e, 3);
+    const again = pans(); expect(Math.max(...again) - Math.min(...again)).toBeGreaterThan(60);
+    const saved = cleanShow(JSON.parse(JSON.stringify(s)));
+    expect(saved.scenes[50]?.move?.type).toBe('pan');                     // บันทึกไฟล์แล้วเปิดใหม่ยังอยู่
+  });
+
   it('records what is on stage (open scenes + programmer) with a name', () => {
     const { e, s } = fresh();
     e.apply({ t: 'sceneToggle', slot: 1 }); step(e, 8);

@@ -97,7 +97,7 @@ export function sceneColor(s: Scene): RGB | null {
 
 // ---------------- บันทึกซีน ----------------
 /** มีอะไรให้บันทึกไหม: ปรับใน programmer อยู่ หรือมีซีนเปิดอยู่ */
-export const canRecord = (s: State) => (s.frame?.prog.length ?? 0) > 0 || (s.frame?.levels ?? []).some(v => v > 0);
+export const canRecord = (s: State) => (s.frame?.prog.length ?? 0) > 0 || !!s.frame?.progMove || (s.frame?.levels ?? []).some(v => v > 0);
 
 /** ช่องว่างช่องแรก เริ่มจากหน้าที่ดูอยู่ */
 export function firstEmptySlot(s: State): number {

@@ -66,6 +66,21 @@ export interface Effect {
   fixtures: number[];
 }
 
+/** ท่าการหมุนของ Beam (Moving Head) */
+export type MoveType = 'circle' | 'pan' | 'tilt' | 'eight';
+
+export interface Movement {
+  type: MoveType;
+  /** รอบต่อนาที */
+  speed: number;
+  /** ขนาดการส่าย (องศา) */
+  size: number;
+  /** true = แต่ละดวงไล่กัน · false = หมุนพร้อมกัน */
+  spread: boolean;
+  /** id ของ Beam ตามลำดับ */
+  fixtures: number[];
+}
+
 export interface Scene {
   id: string;
   name: string;
@@ -73,6 +88,7 @@ export interface Scene {
   fade: number;
   looks: Record<number, Look>;
   fx?: Effect;
+  move?: Movement;
 }
 
 export interface Cue {
@@ -133,6 +149,7 @@ export interface LiveFrame {
   /** ค่าปัจจุบันของไฟดวงแรกที่เลือก (ก่อน master/เอฟเฟกต์) ใช้แสดงบนแถบปรับ */
   sel: LiveFixture | null;
   progFx: Effect | null;
+  progMove: Movement | null;
   gm: number;
   blackout: boolean;
   flash: boolean;

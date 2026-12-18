@@ -254,6 +254,7 @@ input[type=range]:disabled { opacity: .35; cursor: default; }
 .clip .rh { position: absolute; right: 0; top: 0; bottom: 0; width: 8px; cursor: ew-resize; z-index: 2; background: linear-gradient(90deg, transparent, #ffffff00); }
 .clip:hover .rh { background: linear-gradient(90deg, transparent, #ffffff55); }
 .clip .ct { position: absolute; left: 8px; right: 20px; top: 8px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px #0008; pointer-events: none; }
+.clip .mvb { font-weight: 400; font-size: 10px; color: #ffe08a; }
 .clip .cm { position: absolute; left: 8px; right: 8px; bottom: 6px; font: 10px var(--mono); color: #ffffffcc; white-space: nowrap; overflow: hidden; pointer-events: none; }
 .clip .del { position: absolute; right: 9px; top: 5px; width: 16px; height: 16px; border: 0; border-radius: 3px; background: #0007; color: #fff; display: none; align-items: center; justify-content: center; cursor: pointer; padding: 0; z-index: 3; }
 .clip:hover .del { display: flex; }
@@ -293,6 +294,7 @@ input[type=range]:disabled { opacity: .35; cursor: default; }
 .xy .knob { position: absolute; width: 12px; height: 12px; margin: -6px; border-radius: 50%; border: 2px solid var(--blue-hi); background: #0008; pointer-events: none; z-index: 1; }
 .xy .lab { position: absolute; font-size: 10px; color: var(--dim); z-index: 1; }
 .fxbtns { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
+.grp .fxbtns:has(> :nth-child(4):last-child) { grid-template-columns: repeat(4, 1fr); }
 .fxbtns .btn { height: 24px; font-size: 11px; padding: 0; }
 .note { color: #ffcf7a; background: #3a2a0c88; border: 1px solid #6b4b1299; border-radius: 3px; padding: 6px 8px; line-height: 1.5; font-size: 11px; }
 .progfoot { flex: none; display: grid; grid-template-columns: 1fr; grid-auto-flow: column; grid-auto-columns: auto; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--gutter); background: #262626; }

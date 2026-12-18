@@ -6,6 +6,7 @@ import { ask, canRecord, cmd, confirmBox, sameArr, saveScene, sceneColor, set, t
 import { Icon, Panel } from '../ui';
 
 const PAGES = SCENE_SLOTS / PAGE_SIZE;
+const MOVE_NAME: Record<string, string> = { circle: 'วงกลม', pan: 'ส่าย', tilt: 'ก้มเงย', eight: 'เลขแปด' };
 const FX_NAME: Record<string, string> = { chase: 'วิ่งไล่', wave: 'คลื่น', pulse: 'หายใจ', rainbow: 'สายรุ้ง', strobe: 'กระพริบ' };
 
 /** ภาพย่อของซีน: ไล่สีตามสีของไฟในซีน */
@@ -103,7 +104,7 @@ function ScenePads() {
             className={'pad' + (!s ? ' empty' : '') + (l > 0 ? ' active' : '') + (over === slot ? ' drop' : '')}
             style={{ ['--th' as string]: s ? sceneThumb(s) : undefined, ['--l' as string]: l }}
             onClick={() => press(slot, s)} onContextMenu={e => menu(e, slot, s)}
-            title={s ? `${s.name} · ${n} ชุด · เฟด ${s.fade} วิ${key ? ` · คีย์ ${key}` : ''}${record ? ' — คลิกเพื่อบันทึกทับ' : ''}` : can ? 'คลิกเพื่อบันทึกภาพบนเวทีตอนนี้ลงช่องนี้' : 'ช่องว่าง'}
+            title={s ? `${s.name} · ${n} ชุด · เฟด ${s.fade} วิ${s.move ? ` · หมุน${MOVE_NAME[s.move.type]} ${s.move.speed} รอบ/นาที` : ''}${key ? ` · คีย์ ${key}` : ''}${record ? ' — คลิกเพื่อบันทึกทับ' : ''}` : can ? 'คลิกเพื่อบันทึกภาพบนเวทีตอนนี้ลงช่องนี้' : 'ช่องว่าง'}
             draggable={!!s && !record}
             onDragStart={e => { setDrag(slot); e.dataTransfer.effectAllowed = 'move'; }}
             onDragEnd={() => { setDrag(null); setOver(null); }}
@@ -113,7 +114,10 @@ function ScenePads() {
           >
             <div className="thumb">
               <span className="n">{String(slot + 1).padStart(2, '0')}</span>
-              {s?.fx && <span className="fxb"><Icon n="bolt" size={9} />{FX_NAME[s.fx.type]}</span>}
+              {(s?.fx || s?.move) && <span className="fxb">
+                {s.fx && <><Icon n="bolt" size={9} />{FX_NAME[s.fx.type]}</>}
+                {s.move && <><Icon n="refresh" size={9} />{MOVE_NAME[s.move.type]}</>}
+              </span>}
               {l > 0 && <span className="pct">{Math.round(l * 100)}%</span>}
               {s && l > 0 && <i className="lvl" />}
             </div>
@@ -332,7 +336,7 @@ function Timeline() {
                     onContextMenu={e => clipMenu(e, i)} title={`${s?.name ?? 'ซีนหาย'} · เฟด ${fade} วิ · ยาว ${dur} วิ — ลากเพื่อย้าย · คลิก = ไปคิวนี้ · คลิกขวา = เมนู`}>
                     <div className="ramp" style={{ width: Math.min(fade, dur) * scale }} />
                     <div className="fh" style={{ left: Math.min(fade, dur) * scale - 5 }} onPointerDown={e => down(e, i, 'fade')} title="ลากซ้าย-ขวา = เวลาเฟด (Shift = ละเอียด)" />
-                    <div className="ct">{String(i + 1).padStart(2, '0')} · {s?.name ?? '—'}</div>
+                    <div className="ct">{String(i + 1).padStart(2, '0')} · {s?.name ?? '—'}{s?.move && <span className="mvb" title={`หมุน: ${MOVE_NAME[s.move.type]}`}> ↻ {MOVE_NAME[s.move.type]}</span>}</div>
                     <div className="cm">{live && live.kind !== 'move' ? `เฟด ${fade}s · ยาว ${dur}s` : `เฟด ${fade}s · ค้าง ${+(dur - fade).toFixed(2)}s`}</div>
                     <button className="del" title="ลบออกจากไทม์ไลน์" onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); cmd({ t: 'cueRemove', index: i }); }}><Icon n="x" size={10} /></button>
                     <div className="rh" onPointerDown={e => down(e, i, 'len')} title="ลากขอบ = ความยาวคิว (Shift = ละเอียด)" />

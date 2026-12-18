@@ -1,5 +1,5 @@
 import { hasProfile, profileOf, PROFILES } from './profiles';
-import type { Cue, Effect, Fixture, FxType, Look, RGB, Scene, Settings, Show } from './types';
+import type { Cue, Effect, Fixture, FxType, Look, Movement, MoveType, RGB, Scene, Settings, Show } from './types';
 import { DEFAULT_HOLD, SCENE_SLOTS } from './types';
 
 /** เวลาของคิว: เฟด + ค้าง = ความยาวคลิปบนไทม์ไลน์ */
@@ -104,6 +104,15 @@ function cleanLook(v: unknown): Look | null {
   return Object.keys(l).length ? l : null;
 }
 
+const MOVES: MoveType[] = ['circle', 'pan', 'tilt', 'eight'];
+export function cleanMove(v: unknown, ids: Set<number>): Movement | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  if (!MOVES.includes(o.type as MoveType)) return undefined;
+  const fixtures = (Array.isArray(o.fixtures) ? o.fixtures : []).map(Number).filter(id => ids.has(id));
+  return fixtures.length ? { type: o.type as MoveType, speed: num(o.speed, 15, 1, 120), size: num(o.size, 30, 2, 120), spread: o.spread === undefined ? true : !!o.spread, fixtures } : undefined;
+}
+
 const FX: FxType[] = ['chase', 'wave', 'pulse', 'rainbow', 'strobe'];
 function cleanFx(v: unknown, ids: Set<number>): Effect | undefined {
   if (!v || typeof v !== 'object') return undefined;
@@ -124,6 +133,7 @@ export function cleanScene(v: unknown, ids: Set<number>, i: number): Scene | nul
     }
   const s: Scene = { id: str(o.id, newId(), 30), name: str(o.name, `ซีน ${i + 1}`, 24), fade: num(o.fade, 2, 0, 60), looks };
   const fx = cleanFx(o.fx, ids); if (fx) s.fx = fx;
+  const mv = cleanMove(o.move, ids); if (mv) s.move = mv;
   return s;
 }
 

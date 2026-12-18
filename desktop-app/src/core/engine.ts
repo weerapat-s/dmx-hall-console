@@ -3,7 +3,7 @@
 import { hsv, lerp, lerpRGB, rotateHue, warmth } from './color';
 import { panLimit, profileOf, TILT_MAX, TILT_MIN } from './profiles';
 import { cleanFixture, clamp, cueTiming, defaultFixtures, demoScenes, facing, nextFreeAddress, channelCount, newId, WARM, ROOM } from './show';
-import type { Effect, Fixture, FxType, LiveFixture, LiveFrame, Look, RGB, Scene, Settings, Show, TestMode } from './types';
+import type { Effect, Fixture, FxType, LiveFixture, LiveFrame, Look, Movement, MoveType, RGB, Scene, Settings, Show, TestMode } from './types';
 import { SCENE_SLOTS } from './types';
 
 export type Command =
@@ -14,7 +14,8 @@ export type Command =
   | { t: 'panTilt'; pan: number; tilt: number } | { t: 'panTiltNudge'; dp: number; dt: number }
   | { t: 'aim'; x: number; y: number; z: number } | { t: 'aimPreset'; p: 'center' | 'floor' | 'fan' | 'home' }
   | { t: 'clearProgrammer' }
-  | { t: 'fxStart'; type: FxType } | { t: 'fxStop' } | { t: 'bpm'; v: number } | { t: 'tap' }
+  | { t: 'fxStart'; type: FxType } | { t: 'fxStop' }
+  | { t: 'moveStart'; type: MoveType } | { t: 'moveStop' } | { t: 'moveSet'; speed?: number; size?: number; spread?: boolean } | { t: 'bpm'; v: number } | { t: 'tap' }
   | { t: 'sceneRecord'; slot: number; name?: string } | { t: 'sceneToggle'; slot: number } | { t: 'sceneRelease'; slot: number }
   | { t: 'sceneReleaseAll' } | { t: 'sceneEdit'; slot: number; name?: string; fade?: number }
   | { t: 'sceneDelete'; slot: number } | { t: 'sceneMove'; from: number; to: number } | { t: 'sceneLoadDemo' }
@@ -43,6 +44,8 @@ export class Engine {
   private order: number[] = [];
   private prog = new Map<number, Look>();
   private progFx: Effect | null = null;
+  private progMove: Movement | null = null;
+  private moveDefaults = { speed: 15, size: 30, spread: true };
   private selected = new Set<number>();
   private time = 0;
   private bpm = 120;
@@ -127,6 +130,13 @@ export class Engine {
     return list;
   }
 
+  private activeMoves(): { mv: Movement; w: number }[] {
+    const list: { mv: Movement; w: number }[] = [];
+    for (const s of this.order) { const sc = this.show.scenes[s]; if (sc?.move && this.level[s] > 0) list.push({ mv: sc.move, w: this.level[s] }); }
+    if (this.progMove) list.push({ mv: this.progMove, w: 1 });
+    return list;
+  }
+
   /** ค่าที่ออกจริงของแต่ละ UNIT (รวมเอฟเฟกต์ master blackout แฟลช สโตรบ) */
   compose(): LiveFixture[] {
     const fixtures = this.show.fixtures;
@@ -144,6 +154,15 @@ export class Engine {
         else if (fx.type === 'pulse') m = 0.15 + 0.85 * (0.5 + 0.5 * Math.cos(Math.PI * p));
         else if (fx.type === 'strobe') m = (p * 2) % 1 < 0.4 ? 1 : 0;
         o.i *= 1 + (m - 1) * w;
+      });
+    }
+    // การหมุนของ Beam: บวกเพิ่มจากทิศที่ตั้งไว้ ตามน้ำหนักของซีน
+    for (const { mv, w } of this.activeMoves()) {
+      const N = mv.fixtures.length, cyc = this.time * mv.speed / 60;
+      mv.fixtures.forEach((id, j) => {
+        const k = index.get(id); if (k === undefined) return;
+        const [dp, dt] = moveOffset(mv, 2 * Math.PI * (cyc + (mv.spread && N > 1 ? j / N : 0)));
+        out[k].pan += dp * w; out[k].tilt += dt * w;
       });
     }
     const strobeOn = (this.time * 10) % 1 < 0.5;
@@ -183,7 +202,7 @@ export class Engine {
       sel,
       fx: live, dmx,
       levels: Array.from(this.level, v => Math.round(v * 100) / 100),
-      selected: [...this.selected], prog: [...this.prog.keys()], progFx: this.progFx,
+      selected: [...this.selected], prog: [...this.prog.keys()], progFx: this.progFx, progMove: this.progMove,
       gm: this.gm, blackout: this.blackout, flash: this.flash, strobe: this.strobe, bpm: this.bpm, cue: this.cue,
       cueT: Math.round(this.cueT * 100) / 100, playing: this.playing,
       test: { mode: this.test.mode, channel: this.test.channel, value: this.test.value, fixture: this.test.fixture },
@@ -244,7 +263,7 @@ export class Engine {
         });
         return;
       }
-      case 'clearProgrammer': this.prog.clear(); this.progFx = null; return;
+      case 'clearProgrammer': this.prog.clear(); this.progFx = null; this.progMove = null; return;
 
       // ----- เอฟเฟกต์ -----
       case 'fxStart': {
@@ -253,6 +272,20 @@ export class Engine {
         return;
       }
       case 'fxStop': this.progFx = null; return;
+      case 'moveStart': {
+        const ids = this.selectedMH().map(f => f.id);
+        if (ids.length) this.progMove = { type: c.type, ...this.moveDefaults, fixtures: ids };
+        return;
+      }
+      case 'moveStop': this.progMove = null; return;
+      case 'moveSet': {
+        const d = this.moveDefaults;
+        if (c.speed !== undefined && Number.isFinite(c.speed)) d.speed = clamp(c.speed, 1, 120);
+        if (c.size !== undefined && Number.isFinite(c.size)) d.size = clamp(c.size, 2, 120);
+        if (c.spread !== undefined) d.spread = !!c.spread;
+        if (this.progMove) Object.assign(this.progMove, d);
+        return;
+      }
       case 'bpm': this.setBpm(c.v); return;
       case 'tap': {
         const now = this.time;
@@ -374,7 +407,12 @@ export class Engine {
       }
       case 'fixtureRemove': {
         S.fixtures = S.fixtures.filter(f => f.id !== c.id);
-        for (const s of S.scenes) if (s) { delete s.looks[c.id]; if (s.fx) { s.fx.fixtures = s.fx.fixtures.filter(x => x !== c.id); if (!s.fx.fixtures.length) delete s.fx; } }
+        for (const s of S.scenes) if (s) {
+          delete s.looks[c.id];
+          if (s.fx) { s.fx.fixtures = s.fx.fixtures.filter(x => x !== c.id); if (!s.fx.fixtures.length) delete s.fx; }
+          if (s.move) { s.move.fixtures = s.move.fixtures.filter(x => x !== c.id); if (!s.move.fixtures.length) delete s.move; }
+        }
+        if (this.progMove) { this.progMove.fixtures = this.progMove.fixtures.filter(x => x !== c.id); if (!this.progMove.fixtures.length) this.progMove = null; }
         this.prog.delete(c.id); this.selected.delete(c.id);
         if (this.progFx) { this.progFx.fixtures = this.progFx.fixtures.filter(x => x !== c.id); if (!this.progFx.fixtures.length) this.progFx = null; }
         return this.changed();
@@ -383,7 +421,8 @@ export class Engine {
         S.fixtures = defaultFixtures();
         const ids = new Set(S.fixtures.map(f => f.id));
         for (const s of S.scenes) if (s) for (const k of Object.keys(s.looks)) if (!ids.has(+k)) delete s.looks[+k];
-        this.prog.clear(); this.progFx = null; this.selected.clear();
+        for (const s of S.scenes) if (s?.move) { s.move.fixtures = s.move.fixtures.filter(x => ids.has(x)); if (!s.move.fixtures.length) delete s.move; }
+        this.prog.clear(); this.progFx = null; this.progMove = null; this.selected.clear();
         return this.changed();
       }
 
@@ -406,7 +445,7 @@ export class Engine {
   load(show: Show) {
     this.show = show;
     this.level.fill(0); this.target.fill(0); this.order = [];
-    this.prog.clear(); this.progFx = null; this.selected.clear(); this.cue = -1; this.cueT = 0; this.playing = false;
+    this.prog.clear(); this.progFx = null; this.progMove = null; this.selected.clear(); this.cue = -1; this.cueT = 0; this.playing = false;
     this.changed();
   }
 
@@ -455,7 +494,7 @@ export class Engine {
     if (!inSlot(slot)) return;
     const S = this.show;
     const cur = this.currentOf();
-    let ids = S.fixtures.filter(f => this.prog.has(f.id) || (cur.get(f.id)?.i ?? 0) > 0.001).map(f => f.id);
+    let ids = S.fixtures.filter(f => this.prog.has(f.id) || !!this.progMove?.fixtures.includes(f.id) || (cur.get(f.id)?.i ?? 0) > 0.001).map(f => f.id);
     if (!ids.length) ids = [...this.selected];
     if (!ids.length) return;
     const looks: Record<number, Look> = {};
@@ -476,16 +515,34 @@ export class Engine {
       const fx = { ...src, fixtures: src.fixtures.filter(id => looks[id]) };
       if (fx.fixtures.length) s.fx = fx;
     }
+    // การหมุน: ของ programmer ก่อน ไม่มีก็ใช้ของซีนบนสุดที่เปิดอยู่
+    let mv = this.progMove;
+    if (!mv) for (const o of [...this.order].reverse()) { const m = S.scenes[o]?.move; if (m && this.level[o] > 0.5 && o !== slot) { mv = m; break; } }
+    if (mv) {
+      const m = { ...mv, fixtures: mv.fixtures.filter(id => looks[id]) };
+      if (m.fixtures.length) s.move = m;
+    }
     S.scenes[slot] = s;
     // เปิดซีนใหม่ทันทีแล้วล้าง programmer: ภาพบนเวทีไม่กระโดด
     this.order = this.order.filter(x => x !== slot); this.order.push(slot);
     this.level[slot] = this.target[slot] = 1; this.rate[slot] = s.fade > 0 ? 1 / s.fade : Infinity;
-    this.prog.clear(); this.progFx = null;
+    this.prog.clear(); this.progFx = null; this.progMove = null;
     this.changed();
   }
 }
 
 // ---------- ฟังก์ชันช่วย ----------
+/** ระยะเลื่อน pan/tilt (องศา) ของท่าหมุนที่มุม a (เรเดียน) */
+export function moveOffset(m: Movement, a: number): [number, number] {
+  const r = m.size;
+  switch (m.type) {
+    case 'circle': return [r * Math.cos(a), r * 0.6 * Math.sin(a)];
+    case 'pan': return [r * Math.sin(a), 0];
+    case 'tilt': return [0, r * 0.6 * Math.sin(a)];
+    case 'eight': return [r * Math.sin(a), r * 0.45 * Math.sin(2 * a)];
+  }
+}
+
 const round3 = (v: number) => Math.round(v * 1000) / 1000;
 const inSlot = (s: number) => Number.isInteger(s) && s >= 0 && s < SCENE_SLOTS;
 
