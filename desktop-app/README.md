@@ -7,9 +7,9 @@
 
 | เครื่อง | ไฟล์ |
 |---|---|
-| Windows 10/11 (64-bit) | `dist/DMX-Hall-Console-Setup-2.0.0.exe` |
-| Mac ชิป M1–M4 | `dist/DMX-Hall-Console-2.0.0-arm64.dmg` |
-| Mac Intel | `dist/DMX-Hall-Console-2.0.0-x64.dmg` |
+| Windows 10/11 (64-bit) | `dist/DMX-Hall-Console-Setup-2.1.0.exe` |
+| Mac ชิป M1–M4 | `dist/DMX-Hall-Console-2.1.0-arm64.dmg` |
+| Mac Intel | `dist/DMX-Hall-Console-2.1.0-x64.dmg` |
 
 ไฟล์ติดตั้งยังไม่ได้เซ็นชื่อ (code signing) จึงมีคำเตือนตอนเปิดครั้งแรก
 - **Windows**: หน้าต่าง SmartScreen → “More info” → “Run anyway”

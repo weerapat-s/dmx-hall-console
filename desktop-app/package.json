@@ -1,7 +1,7 @@
 {
   "name": "dmx-hall-console",
   "productName": "DMX Hall Console",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "คอนโซลควบคุมไฟเวที DMX สำหรับห้องจัดเลี้ยง",
   "main": "out/main/main.js",
   "author": "DMX Hall Console",
