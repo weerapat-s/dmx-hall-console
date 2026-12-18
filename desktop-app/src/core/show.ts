@@ -1,6 +1,13 @@
 import { hasProfile, profileOf, PROFILES } from './profiles';
 import type { Cue, Effect, Fixture, FxType, Look, RGB, Scene, Settings, Show } from './types';
-import { SCENE_SLOTS } from './types';
+import { DEFAULT_HOLD, SCENE_SLOTS } from './types';
+
+/** เวลาของคิว: เฟด + ค้าง = ความยาวคลิปบนไทม์ไลน์ */
+export function cueTiming(show: Show, q: Cue): { fade: number; hold: number; dur: number } {
+  const fade = q.fade ?? show.scenes.find(s => s?.id === q.scene)?.fade ?? 0;
+  const hold = q.hold ?? DEFAULT_HOLD;
+  return { fade, hold, dur: Math.max(0.5, fade + hold) };
+}
 
 export const ROOM = { w: 15, d: 30, h: 10 };
 /** ดวงที่ห่างผนังเวทีไม่ถึงนี้ = ทรัสเวที (หันออกหาคนดู) · ไกลกว่า = ทรัสหน้า (หันเข้าเวที) */
@@ -153,7 +160,12 @@ export function cleanShow(v: unknown): Show {
   const sceneIds = new Set(scenes.filter(Boolean).map(s => s!.id));
   const cues: Cue[] = (Array.isArray(o.cues) ? o.cues : [])
     .filter((c): c is Record<string, unknown> => !!c && typeof c === 'object' && sceneIds.has(String((c as Cue).scene)))
-    .map(c => (c.fade === undefined ? { scene: String(c.scene) } : { scene: String(c.scene), fade: num(c.fade, 2, 0, 60) }));
+    .map(c => {
+      const q: Cue = { scene: String(c.scene) };
+      if (c.fade !== undefined) q.fade = num(c.fade, 2, 0, 60);
+      if (c.hold !== undefined) q.hold = num(c.hold, DEFAULT_HOLD, 0, 600);
+      return q;
+    });
   const s = (o.settings && typeof o.settings === 'object' ? o.settings : {}) as Record<string, unknown>;
   const settings: Settings = {
     solo: !!s.solo,

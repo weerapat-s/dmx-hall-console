@@ -3,7 +3,7 @@ import { BOARDS } from '../core/profiles';
 import { Levels, ProgramMonitor } from './components/Master';
 import { Programmer } from './components/Programmer';
 import { Bottom } from './components/Scenes';
-import { ask, cmd, set, shallow, useApp, type Tab } from './store';
+import { ask, cmd, confirmBox, get, set, shallow, toast, useApp, type Tab } from './store';
 import { Icon } from './ui';
 import { OutputView } from './views/OutputView';
 import { Patch } from './views/Patch';
@@ -34,7 +34,7 @@ export function App() {
         <div className="topr">
           {errors > 0 && <span className="errtag" title="ลูปคุมไฟเจอข้อผิดพลาดแต่ยังทำงานต่อ — ดูไฟล์ log">⚠ {errors}</span>}
           {st && (
-            <button className="conn" onClick={() => set({ tab: 'output' })} title="ไปหน้าเชื่อมต่อบอร์ด">
+            <button className="conn" onClick={e => void connMenu(e.currentTarget)} title="เชื่อมต่อ/ตัดบอร์ด (ไม่เปลี่ยนหน้า)">
               <i className={'dot ' + st.state} />
               <span>{st.state === 'off' ? PILL.off : `${BOARDS[st.board].name} · ${PILL[st.state]}`}</span>
             </button>
@@ -64,6 +64,28 @@ export function App() {
       <Overlays />
     </div>
   );
+}
+
+/** เมนูเล็กใต้ปุ่มสถานะบอร์ด: ต่อ/ตัดได้ทันที โดยไม่สลับไปหน้าเชื่อมต่อบอร์ด (ภาพ 3D ไม่หาย) */
+async function connMenu(el: HTMLElement) {
+  const r = el.getBoundingClientRect();
+  const st = get().status, settings = get().show?.settings;
+  const items: { label: string; danger?: boolean; disabled?: boolean; run: () => void }[] = [];
+  if (st && st.state !== 'off') {
+    items.push({
+      label: st.state === 'ready' ? 'ตัดการเชื่อมต่อ (ดับไฟก่อน)' : 'หยุดเชื่อมต่อ', danger: true, run: async () => {
+        if (st.state === 'ready' && !(await confirmBox('ตัดการเชื่อมต่อ?', 'บอร์ดจะได้รับคำสั่งดับไฟทั้งหมดก่อนตัด', 'ตัดและดับไฟ', true))) return;
+        await window.api.disconnect(); toast('ตัดการเชื่อมต่อแล้ว');
+      },
+    });
+  } else {
+    const ports = await window.api.listPorts().catch(() => []);
+    const pick = ports.find(p => p.path === settings?.port) ?? ports.find(p => p.likely);
+    if (pick) items.push({ label: `เชื่อมต่อ ${pick.label}`, run: () => void window.api.connect(pick.path, settings?.board ?? 'esp32') });
+    else items.push({ label: 'ไม่พบบอร์ด — เสียบสาย USB', disabled: true, run: () => {} });
+  }
+  items.push({ label: 'ตั้งค่าการเชื่อมต่อ…', run: () => set({ tab: 'output' }) });
+  set({ menu: { x: r.left, y: r.bottom + 4, items } });
 }
 
 function Overlays() {
@@ -109,9 +131,9 @@ function ModalBox() {
 }
 
 const KEYS: [string, string][] = [
-  ['Space', 'GO (คิวถัดไป)'], ['Shift + Space', 'BACK (คิวก่อนหน้า)'], ['1 … 0', 'เปิด/ปิดซีน 1–10 ของหน้านี้'], ['Shift + 1 … 0', 'ซีน 11–20'],
+  ['P', 'เล่น/หยุดไทม์ไลน์อัตโนมัติ'], ['Space', 'GO (ข้ามไปคิวถัดไป)'], ['Shift + Space', 'BACK (คิวก่อนหน้า)'], ['1 … 0', 'เปิด/ปิดซีน 1–10 ของหน้านี้'], ['Shift + 1 … 0', 'ซีน 11–20'],
   ['[  ]', 'เปลี่ยนหน้าซีน'], ['B', 'Blackout'], ['F (กดค้าง)', 'Flash เต็มดวง'], ['S (กดค้าง)', 'Strobe'],
-  ['R', 'บันทึกเป็นซีน'], ['Esc', 'ล้าง programmer / ยกเลิก'], ['Ctrl/⌘ + A', 'เลือกไฟทั้งหมด'],
+  ['R', 'บันทึกภาพบนเวทีเป็นซีนใหม่'], ['Esc', 'ล้าง programmer / ยกเลิก'], ['Ctrl/⌘ + A', 'เลือกไฟทั้งหมด'],
   ['← →', 'เลือกไฟดวงก่อน/ถัดไป'], ['↑ ↓', 'ความสว่าง ±5%'], ['Ctrl/⌘ + 1 2 3', 'สลับหน้า ควบคุม / ผังไฟ / บอร์ด'],
   ['จอยเกม', 'ก้านซ้าย = ทิศ Beam · ก้านขวา = ความสว่าง · A = GO · B = BACK · X = Flash · Y = Blackout · LB/RB = เลือกไฟ'],
 ];

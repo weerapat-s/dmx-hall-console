@@ -1,6 +1,6 @@
 // คีย์บอร์ดและจอยเกม → คำสั่ง
 import { PAGE_SIZE, SCENE_SLOTS } from '../core/types';
-import { cmd, get, set, toast } from './store';
+import { cmd, get, saveScene, set } from './store';
 
 const typing = (e: KeyboardEvent) => {
   const t = e.target as HTMLElement;
@@ -25,15 +25,16 @@ export function installKeys() {
     if (/^Digit\d$/.test(code) && s.tab === 'live') {
       const d = +code.slice(5), i = (d === 0 ? 9 : d - 1) + (e.shiftKey ? 10 : 0);
       const slot = s.page * PAGE_SIZE + i;
-      if (s.record) { cmd({ t: 'sceneRecord', slot }); set({ record: false }); toast(`บันทึกซีน ${slot + 1} แล้ว`); }
+      if (s.record) void saveScene(slot);
       else cmd({ t: 'sceneToggle', slot });
       return;
     }
     switch (e.key.toLowerCase()) {
       case 'b': cmd({ t: 'blackout' }); break;
+      case 'p': cmd({ t: s.frame?.playing ? 'cuePause' : 'cuePlay' }); break;
       case 'f': held.add('f'); cmd({ t: 'flash', on: true }); break;
       case 's': held.add('s'); cmd({ t: 'strobe', on: true }); break;
-      case 'r': if (s.tab === 'live') set({ record: !s.record, bottom: 'scenes' }); break;
+      case 'r': if (s.tab === 'live') void saveScene(); break;
       case 'escape': if (s.aim) set({ aim: false }); else if (s.record) set({ record: false }); else cmd({ t: 'clearProgrammer' }); break;
       case '[': set({ page: (s.page + SCENE_SLOTS / PAGE_SIZE - 1) % (SCENE_SLOTS / PAGE_SIZE) }); break;
       case ']': set({ page: (s.page + 1) % (SCENE_SLOTS / PAGE_SIZE) }); break;

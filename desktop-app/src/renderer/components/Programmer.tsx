@@ -3,7 +3,7 @@ import { fromHex, shownColor, toHex } from '../../core/color';
 import { panLimit, profileOf, TILT_MAX, TILT_MIN } from '../../core/profiles';
 import { groupsOf, WARM } from '../../core/show';
 import type { FxType, RGB } from '../../core/types';
-import { cmd, sameArr, set, shallow, useApp } from '../store';
+import { canRecord, cmd, sameArr, saveScene, set, shallow, useApp } from '../store';
 import { Group, Icon, Panel, Scrub, Slider } from '../ui';
 
 const NONE: never[] = [];
@@ -21,6 +21,7 @@ export function Programmer() {
   const fx = useApp(s => s.frame?.progFx ?? null, (a, b) => a?.type === b?.type && a?.bpm === b?.bpm);
   const bpm = useApp(s => s.frame?.bpm ?? 120);
   const record = useApp(s => s.record);
+  const can = useApp(canRecord);
   const aim = useApp(s => s.aim);
   const sendMH = useApp(s => s.show?.settings.sendUnverified ?? false);
   const groups = useMemo(() => groupsOf(fixtures), [fixtures]);
@@ -101,10 +102,18 @@ export function Programmer() {
         </Group>
       </div>
       <div className="progfoot">
-        <button className={'btn rec' + (record ? ' on' : '')} disabled={!record && none && !prog.length}
-          onClick={() => set({ record: !record, bottom: 'scenes' })}>
-          <Icon n="rec" size={12} />{record ? 'คลิกช่องซีนที่จะบันทึก…' : 'บันทึกเป็นซีน'}
-        </button>
+        {record ? (
+          <button className="btn rec on" onClick={() => set({ record: false })} title="Esc = ยกเลิก">
+            <Icon n="rec" size={12} />คลิกช่องซีนที่จะบันทึกลง… (ยกเลิก)
+          </button>
+        ) : (
+          <>
+            <button className="btn rec" disabled={!can} onClick={() => void saveScene()} title="บันทึกภาพบนเวทีตอนนี้ลงช่องว่างถัดไป (คีย์ R)">
+              <Icon n="rec" size={12} />บันทึกเป็นซีนใหม่
+            </button>
+            <button className="btn" disabled={!can} onClick={() => set({ record: true, bottom: 'scenes' })} title="เลือกช่องเอง หรือบันทึกทับซีนเดิม">เลือกช่อง…</button>
+          </>
+        )}
         <button className="btn" disabled={!prog.length && !fx} onClick={() => { cmd({ t: 'clearProgrammer' }); set({ record: false }); }}>ล้าง</button>
       </div>
     </Panel>

@@ -79,7 +79,12 @@ export interface Cue {
   scene: string;
   /** เวลาเฟด (ไม่กำหนด = ใช้ของซีน) */
   fade?: number;
+  /** ค้างไว้กี่วินาทีหลังเฟดเสร็จ ก่อนเล่นคิวถัดไปอัตโนมัติ (ไม่กำหนด = DEFAULT_HOLD) */
+  hold?: number;
 }
+
+/** เวลาค้างเริ่มต้นของคิว (วินาที) */
+export const DEFAULT_HOLD = 4;
 
 export type BoardId = 'uno' | 'esp32';
 
@@ -134,6 +139,10 @@ export interface LiveFrame {
   strobe: boolean;
   bpm: number;
   cue: number;
+  /** เวลาที่ผ่านไปในคิวปัจจุบัน (วินาที) */
+  cueT: number;
+  /** กำลังเล่นไทม์ไลน์อัตโนมัติ */
+  playing: boolean;
   test: { mode: TestMode; channel: number; value: number; fixture: number };
   /** ข้อผิดพลาดของลูปคุมไฟ (ควรเป็น 0) */
   errors: number;

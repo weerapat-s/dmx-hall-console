@@ -136,6 +136,48 @@ describe('engine', () => {
     expect(e.frame(e.compose(), new Uint8Array(513)).cue).toBe(1);
   });
 
+  it('timeline Play runs every cue to the end by itself, then stops on the last look', () => {
+    const { e, s } = fresh();
+    for (const slot of [2, 4, 2]) e.apply({ t: 'cueAdd', slot });
+    s.cues.forEach((_, i) => e.apply({ t: 'cueEdit', index: i, fade: 0.5, hold: 1 }));
+    const f = () => e.frame(e.compose(), new Uint8Array(513));
+    e.apply({ t: 'cuePlay' });
+    expect(f().cue).toBe(0); expect(f().playing).toBe(true);
+    step(e, 1.6); expect(f().cue).toBe(1);
+    step(e, 1.5); expect(f().cue).toBe(2);
+    step(e, 3);
+    expect(f().cue).toBe(2); expect(f().playing).toBe(false);
+    expect(out(e).dmx[par(s).address]).toBe(255);            // ค้างภาพสุดท้ายเต็มดวง
+    e.apply({ t: 'cuePlay' }); expect(f().cue).toBe(0);       // กดเล่นอีกครั้ง = เริ่มใหม่
+    e.apply({ t: 'cueStop' }); expect(f().cue).toBe(-1); expect(f().playing).toBe(false);
+  });
+
+  it('timeline edits: insert at position, move keeps the playing cue, remove before it', () => {
+    const { e, s } = fresh();
+    e.apply({ t: 'cueAdd', slot: 0 }); e.apply({ t: 'cueAdd', slot: 1 });
+    e.apply({ t: 'cueAdd', slot: 2, index: 1 });
+    expect(s.cues.map(q => s.scenes.findIndex(x => x?.id === q.scene))).toEqual([0, 2, 1]);
+    e.apply({ t: 'cueJump', index: 2 });
+    e.apply({ t: 'cueMove', from: 2, to: 0 });
+    const f = () => e.frame(e.compose(), new Uint8Array(513)).cue;
+    expect(f()).toBe(0);
+    e.apply({ t: 'cueAdd', slot: 3, index: 0 }); expect(f()).toBe(1);
+    e.apply({ t: 'cueRemove', index: 0 }); expect(f()).toBe(0);
+    e.apply({ t: 'cueEdit', index: 0, hold: 7.25 }); expect(s.cues[0].hold).toBe(7.25);
+    e.apply({ t: 'cueEdit', index: 0, hold: null }); expect(s.cues[0].hold).toBeUndefined();
+  });
+
+  it('records what is on stage (open scenes + programmer) with a name', () => {
+    const { e, s } = fresh();
+    e.apply({ t: 'sceneToggle', slot: 1 }); step(e, 8);
+    const before = out(e).dmx.slice();
+    e.apply({ t: 'sceneRecord', slot: 40, name: '  ทดลอง<b>  ' });
+    expect(s.scenes[40]?.name).toBe('ทดลองb');
+    expect(Object.keys(s.scenes[40]!.looks).length).toBeGreaterThan(0);
+    e.apply({ t: 'sceneRelease', slot: 1 }); step(e, 8);
+    expect(out(e).dmx).toEqual(before);                     // ซีนใหม่อย่างเดียวก็ได้ภาพเดิม
+  });
+
   it('unverified moving head stays at 0 until allowed', () => {
     const { e, s } = fresh();
     const m = mh(s);
