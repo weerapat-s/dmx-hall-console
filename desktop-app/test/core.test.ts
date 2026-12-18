@@ -167,6 +167,16 @@ describe('engine', () => {
     e.apply({ t: 'cueEdit', index: 0, hold: null }); expect(s.cues[0].hold).toBeUndefined();
   });
 
+  it('cueSeek moves the playhead to any time on the timeline', () => {
+    const { e, s } = fresh();
+    for (const slot of [0, 1, 2]) e.apply({ t: 'cueAdd', slot });
+    s.cues.forEach((_, i) => e.apply({ t: 'cueEdit', index: i, fade: 1, hold: 2 }));   // คิวละ 3 วิ
+    const f = () => e.frame(e.compose(), new Uint8Array(513));
+    e.apply({ t: 'cueSeek', time: 4.5 }); expect(f().cue).toBe(1); expect(f().cueT).toBeCloseTo(1.5);
+    e.apply({ t: 'cueSeek', time: 99 }); expect(f().cue).toBe(2); expect(f().cueT).toBe(3);
+    e.apply({ t: 'cueSeek', time: 0.2 }); expect(f().cue).toBe(0);
+  });
+
   it('records what is on stage (open scenes + programmer) with a name', () => {
     const { e, s } = fresh();
     e.apply({ t: 'sceneToggle', slot: 1 }); step(e, 8);

@@ -229,10 +229,19 @@ input[type=range]:disabled { opacity: .35; cursor: default; }
 .tl-heads > div { height: 24px; display: flex; align-items: center; padding: 0 8px; color: var(--muted); font-size: 11px; }
 .tl-heads .trk { height: 78px; color: var(--hi); font-weight: 600; border-top: 1px solid #111; border-bottom: 1px solid #111; background: #262626; }
 .tl-heads .hint { height: auto; padding: 8px; font-size: 10px; line-height: 1.5; color: var(--dim); }
-.tl-lane { overflow-x: auto; overflow-y: hidden; position: relative; }
+.tl-lane { overflow-x: auto; overflow-y: hidden; position: relative; scrollbar-color: #555 #1b1b1b; }
+.tl-lane::-webkit-scrollbar { height: 12px; }
+.tl-lane::-webkit-scrollbar-track { background: #1b1b1b; }
+.tl-lane::-webkit-scrollbar-thumb { background: #4a4a4a; border-radius: 6px; border: 2px solid #1b1b1b; }
+.tl-lane::-webkit-scrollbar-thumb:hover { background: #666; }
 .tl-ruler { height: 24px; position: relative; background: #1e1e1e; border-bottom: 1px solid #111; cursor: pointer; }
 .tl-ruler span { position: absolute; top: 0; bottom: 0; border-left: 1px solid #3a3a3a; padding: 5px 0 0 4px; font: 10px var(--mono); color: #888; pointer-events: none; }
-.tl-track { height: 78px; position: relative; background: #1b1b1b; border-bottom: 1px solid #111; }
+.tl-track { height: 78px; position: relative; cursor: grab; touch-action: none; background: #1b1b1b; border-bottom: 1px solid #111; }
+.tl-track:active { cursor: grabbing; }
+.tl-pan { position: absolute; left: 0; right: 0; top: 103px; bottom: 0; cursor: grab; }
+.tl-pan:active { cursor: grabbing; }
+.tl-ruler.scrubbing { cursor: ew-resize; }
+.tl-ruler { touch-action: none; user-select: none; }
 .tl-track.dropping { background: #1d2530; }
 .tl-empty { position: absolute; inset: 8px 10px; display: flex; align-items: center; justify-content: center; border: 1px dashed #ffffff26; border-radius: 4px; color: var(--muted); pointer-events: none; }
 .clip { position: absolute; top: 7px; bottom: 7px; border-radius: 3px; background: var(--cc, #3d5f8a); color: #fff; overflow: hidden; cursor: grab; box-shadow: inset 0 0 0 1px #ffffff26; touch-action: none; user-select: none; }

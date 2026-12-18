@@ -145,6 +145,24 @@ function Timeline() {
   const [edit, setEdit] = useState<Edit | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
   const lane = useRef<HTMLDivElement>(null);
+  const pan = useRef<{ x: number; left: number } | null>(null);
+  const [scrub, setScrub] = useState(false);
+  const zoomAt = useRef<{ t: number; px: number } | null>(null);
+
+  // Ctrl/⌘ + ล้อ ต้องกันไม่ให้ทั้งหน้าต่างซูม (React onWheel เป็น passive)
+  const hasShow = !!show;
+  useEffect(() => {
+    const el = lane.current; if (!el) return;
+    const stop = (e: WheelEvent) => { if (e.ctrlKey || e.metaKey) e.preventDefault(); };
+    el.addEventListener('wheel', stop, { passive: false });
+    return () => el.removeEventListener('wheel', stop);
+  }, [hasShow]);
+
+  // ซูมแล้วให้จุดใต้เมาส์อยู่ที่เดิม
+  useEffect(() => {
+    const z = zoomAt.current, el = lane.current; if (!z || !el) return;
+    el.scrollLeft = Math.max(0, X0 + z.t * scale - z.px); zoomAt.current = null;
+  }, [scale]);
 
   const timing = show ? show.cues.map(q => cueTiming(show, q)) : [];
   const starts: number[] = [];
@@ -156,8 +174,9 @@ function Timeline() {
   useEffect(() => {
     const el = lane.current; if (!el || !playing) return;
     const x = X0 + headT * scale;
+    if (pan.current || scrub) return;          // ผู้ใช้กำลังเลื่อนเอง ไม่แย่ง
     if (x < el.scrollLeft + 40 || x > el.scrollLeft + el.clientWidth - 80) el.scrollLeft = Math.max(0, x - el.clientWidth / 3);
-  }, [headT, playing, scale]);
+  }, [headT, playing, scale, scrub]);
 
   if (!show) return null;
   const scenes = show.scenes.map((s, i) => (s ? { i, s } : null)).filter(Boolean) as { i: number; s: Scene }[];
@@ -202,6 +221,28 @@ function Timeline() {
     } else if (ed.kind === 'len') cmd({ t: 'cueEdit', index: ed.i, hold: Math.max(0, ed.dur - timing[ed.i].fade) });
     else cmd({ t: 'cueEdit', index: ed.i, fade: ed.fade });
   };
+
+  // ----- เลื่อนไทม์ไลน์: ล้อเมาส์ / ทัชแพด / ลากพื้นที่ว่าง · Ctrl/⌘ + ล้อ = ซูม -----
+  const wheel = (e: React.WheelEvent) => {
+    const el = lane.current!;
+    if (e.ctrlKey || e.metaKey) {
+      const r = el.getBoundingClientRect(), px = e.clientX - r.left;
+      zoomAt.current = { t: (px + el.scrollLeft - X0) / scale, px };
+      setScale(v => Math.max(4, Math.min(120, Math.round(v * (e.deltaY < 0 ? 1.2 : 1 / 1.2)))));
+      return;
+    }
+    el.scrollLeft += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+  };
+  const panDown = (e: React.PointerEvent) => {
+    if (e.button !== 0 && e.button !== 1) return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    pan.current = { x: e.clientX, left: lane.current!.scrollLeft };
+  };
+  const panMove = (e: React.PointerEvent) => { const p = pan.current; if (p) lane.current!.scrollLeft = p.left - (e.clientX - p.x); };
+  const panUp = () => { pan.current = null; };
+
+  // ----- ลากหัวเล่นบนไม้บรรทัด -----
+  const seek = (e: React.PointerEvent) => cmd({ t: 'cueSeek', time: Math.max(0, Math.min(total - 0.01, timeAt(e.clientX))) });
 
   // ----- วางซีนจากแถบด้านบน -----
   const over = (e: React.DragEvent) => {
@@ -268,13 +309,15 @@ function Timeline() {
         </div>
       </div>
       <div className="tl-body">
-        <div className="tl-heads"><div>เวลา</div><div className="trk">คิว · ไฟ</div><div className="hint">ลากคลิป = ย้าย<br />ลากขอบขวา = ยาว/สั้น<br />ลากจุดบน = เฟด</div></div>
-        <div className="tl-lane" ref={lane} onDragOver={over} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropAt(null); }} onDrop={drop}>
+        <div className="tl-heads"><div>เวลา</div><div className="trk">คิว · ไฟ</div><div className="hint">ลากคลิป = ย้าย<br />ลากขอบขวา = ยาว/สั้น<br />ลากจุดบน = เฟด<br />ลากที่ว่าง/ล้อเมาส์ = เลื่อน<br />ลากเวลาด้านบน = หัวเล่น<br />Ctrl/⌘+ล้อ = ซูม</div></div>
+        <div className="tl-lane" ref={lane} onWheel={wheel} onDragOver={over} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropAt(null); }} onDrop={drop}>
           <div style={{ width, position: 'relative', minHeight: '100%' }}>
-            <div className="tl-ruler" onClick={e => { const t = timeAt(e.clientX); const k = starts.findIndex((st, i) => t >= st && t < st + timing[i].dur); if (k >= 0) cmd({ t: 'cueJump', index: k }); }} title="คลิกเพื่อไปคิวตรงนั้น">
+            <div className={'tl-ruler' + (scrub ? ' scrubbing' : '')} title="คลิกหรือลากเพื่อเลื่อนหัวเล่น"
+              onPointerDown={e => { if (e.button !== 0 || !total) return; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); setScrub(true); seek(e); }}
+              onPointerMove={e => { if (scrub) seek(e); }} onPointerUp={() => setScrub(false)} onPointerCancel={() => setScrub(false)}>
               {ticks.map(t => <span key={t} style={{ left: X0 + t * scale }}>{mmss(t)}</span>)}
             </div>
-            <div className={'tl-track' + (dropAt !== null ? ' dropping' : '')}>
+            <div className={'tl-track' + (dropAt !== null ? ' dropping' : '')} onPointerDown={panDown} onPointerMove={panMove} onPointerUp={panUp} onPointerCancel={panUp}>
               {show.cues.length === 0 && <div className="tl-empty">ลากซีนจากแถบด้านบนมาวางตรงนี้ (หรือคลิกที่ซีนเพื่อต่อท้าย)</div>}
               {show.cues.map((q, i) => {
                 const slot = show.scenes.findIndex(x => x?.id === q.scene), s = show.scenes[slot];
@@ -299,6 +342,7 @@ function Timeline() {
               {movingTo !== null && <div className="ins" style={{ left: markAt(movingTo >= (edit?.i ?? 0) ? movingTo + 1 : movingTo) }} />}
               {dropAt !== null && <div className="ins" style={{ left: markAt(dropAt) }} />}
             </div>
+            <div className="tl-pan" onPointerDown={panDown} onPointerMove={panMove} onPointerUp={panUp} onPointerCancel={panUp} title="ลากเพื่อเลื่อนไทม์ไลน์" />
             {cur >= 0 && <div className="playhead" style={{ left: X0 + headT * scale }} />}
           </div>
         </div>

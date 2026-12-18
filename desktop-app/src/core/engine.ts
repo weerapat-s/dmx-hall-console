@@ -21,7 +21,7 @@ export type Command =
   | { t: 'cueAdd'; slot: number; index?: number } | { t: 'cueRemove'; index: number } | { t: 'cueMove'; from: number; to: number }
   | { t: 'cueEdit'; index: number; fade?: number | null; hold?: number | null }
   | { t: 'cueGo' } | { t: 'cueBack' } | { t: 'cueJump'; index: number }
-  | { t: 'cuePlay' } | { t: 'cuePause' } | { t: 'cueStop' }
+  | { t: 'cuePlay' } | { t: 'cuePause' } | { t: 'cueStop' } | { t: 'cueSeek'; time: number }
   | { t: 'gm'; v: number } | { t: 'blackout'; on?: boolean } | { t: 'flash'; on: boolean } | { t: 'strobe'; on: boolean }
   | { t: 'fixtureAdd'; profile: string } | { t: 'fixtureUpdate'; id: number; patch: Partial<Fixture> }
   | { t: 'fixtureRemove'; id: number } | { t: 'patchReset' }
@@ -334,6 +334,15 @@ export class Engine {
         this.playing = true; return;
       }
       case 'cuePause': this.playing = false; return;
+      case 'cueSeek': {
+        // ลากหัวเล่น: ไปคิวที่เวลานั้น แล้วตั้งเวลาในคิวตามตำแหน่ง
+        if (!S.cues.length || !Number.isFinite(c.time)) return;
+        let t = Math.max(0, c.time), k = 0;
+        for (; k < S.cues.length - 1; k++) { const d = cueTiming(S, S.cues[k]).dur; if (t < d) break; t -= d; }
+        if (k !== this.cue) this.cueJump(k);
+        this.cueT = Math.min(t, cueTiming(S, S.cues[k]).dur);
+        return;
+      }
       case 'cueStop': this.playing = false; for (const s of [...this.order]) this.release(s); this.cue = -1; this.cueT = 0; return;
       case 'cueGo': return this.cueJump(this.cue + 1);
       case 'cueBack': return this.cueJump(this.cue - 1);
