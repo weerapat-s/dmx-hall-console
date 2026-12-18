@@ -1,7 +1,7 @@
 // สถานะฝั่งหน้าจอ (เบามาก: ค่าจริงทั้งหมดอยู่ที่ main process)
 import { useEffect, useRef, useState } from 'react';
 import type { Command } from '../core/engine';
-import type { LiveFrame, OutputStatus, RGB, Scene, Show } from '../core/types';
+import { PAGE_SIZE, type LiveFrame, type OutputStatus, type RGB, type Scene, type Show } from '../core/types';
 
 export type Tab = 'live' | 'patch' | 'output';
 
@@ -93,4 +93,35 @@ export function sceneColor(s: Scene): RGB | null {
   const c: RGB = [r / w, g / w, b / w];
   const m = Math.max(...c, 1);
   return c.map(v => (v / m) * 235 + 20) as RGB;
+}
+
+// ---------------- บันทึกซีน ----------------
+/** มีอะไรให้บันทึกไหม: ปรับใน programmer อยู่ หรือมีซีนเปิดอยู่ */
+export const canRecord = (s: State) => (s.frame?.prog.length ?? 0) > 0 || !!s.frame?.progMove || (s.frame?.levels ?? []).some(v => v > 0);
+
+/** ช่องว่างช่องแรก เริ่มจากหน้าที่ดูอยู่ */
+export function firstEmptySlot(s: State): number {
+  const scenes = s.show?.scenes ?? [];
+  const n = scenes.length, start = s.page * PAGE_SIZE;
+  for (let k = 0; k < n; k++) { const i = (start + k) % n; if (!scenes[i]) return i; }
+  return -1;
+}
+
+/** บันทึกภาพบนเวทีตอนนี้เป็นซีน: ไม่ระบุช่อง = ช่องว่างถัดไป · ช่องมีซีนแล้วจะถามก่อนทับ */
+export async function saveScene(slot?: number) {
+  const s = get();
+  set({ record: false });
+  if (!canRecord(s)) { toast('ยังไม่มีไฟติด — ปรับไฟใน Programmer หรือเปิดซีนก่อน แล้วค่อยบันทึก', 'warn'); return; }
+  const at = slot ?? firstEmptySlot(s);
+  if (at < 0) { toast('ช่องซีนเต็มแล้ว — ลบซีนที่ไม่ใช้ก่อน', 'warn'); return; }
+  const old = s.show?.scenes[at];
+  const name = await ask({
+    title: old ? `บันทึกทับซีน ${at + 1} “${old.name}”?` : `บันทึกเป็นซีน ${at + 1}`,
+    detail: 'เก็บภาพที่เห็นบนเวทีตอนนี้ (ไฟที่ติดอยู่ + ที่ปรับใน Programmer)',
+    value: old?.name ?? `ซีน ${at + 1}`, ok: old ? 'บันทึกทับ' : 'บันทึก', danger: !!old,
+  });
+  if (name === null) return;
+  cmd({ t: 'sceneRecord', slot: at, name });
+  set({ page: Math.floor(at / PAGE_SIZE), bottom: 'scenes' });
+  toast(`${old ? 'บันทึกทับ' : 'บันทึก'}ซีน ${at + 1} แล้ว · ลากไปวางบนไทม์ไลน์คิวได้`);
 }

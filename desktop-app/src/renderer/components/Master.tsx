@@ -1,6 +1,7 @@
 // Program monitor (ภาพ 3D + ปุ่มเล่นคิว) และแผง Levels (มิเตอร์ + Master)
 import { useRef, useState } from 'react';
 import { KIND_NAME, profileOf } from '../../core/profiles';
+import { cueTiming } from '../../core/show';
 import { cmd, sameArr, shallow, useApp } from '../store';
 import { Icon, Panel, Scrub } from '../ui';
 import { Stage3D, stageApi, type View } from './Stage3D';
@@ -18,6 +19,7 @@ export function ProgramMonitor() {
     const q = s.show?.cues[(s.frame?.cue ?? -1) + 1]; return q ? s.show!.scenes.find(x => x?.id === q.scene)?.name ?? '' : '';
   });
   const anyOn = useApp(s => (s.frame?.levels ?? []).some(v => v > 0));
+  const playing = useApp(s => s.frame?.playing ?? false);
   const st = useApp(s => ({ ready: s.status?.state === 'ready', bo: s.frame?.blackout ?? false, test: s.frame?.test.mode ?? 'off' }), shallow);
   const [view, setView] = useState<View>('front');
   const pad = (n: number) => String(Math.max(0, n)).padStart(2, '0');
@@ -33,7 +35,7 @@ export function ProgramMonitor() {
         <Stage3D />
         <div className="stage" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', background: 'transparent' }}>
           <div className="badge">
-            {st.ready ? <span className="live">● OUTPUT</span> : <span>PREVIEW</span>}
+            {st.ready ? <span className="onair">● OUTPUT</span> : <span>PREVIEW</span>}
             {st.bo && <span style={{ background: '#e34850', color: '#fff' }}>BLACKOUT</span>}
             {st.test !== 'off' && <span style={{ background: '#e8b931', color: '#000' }}>TEST</span>}
           </div>
@@ -44,8 +46,10 @@ export function ProgramMonitor() {
         <div className="tc">{cues ? `CUE ${pad(cue + 1)} / ${pad(cues)}` : 'CUE -- / --'}<small>{curName || (cues ? 'ยังไม่เริ่ม' : 'ยังไม่มีคิว')}</small></div>
         <div className="tbtns">
           <button className="tb" title="กลับคิวก่อนหน้า (Shift+Space)" disabled={cue <= 0} onClick={() => cmd({ t: 'cueBack' })}><Icon n="back" /></button>
-          <button className="tb go" title="คิวถัดไป (Space)" disabled={!cues || cue >= cues - 1} onClick={() => cmd({ t: 'cueGo' })}><Icon n="play" />GO</button>
-          <button className="tb" title="ปล่อยซีนทั้งหมด" disabled={!anyOn} onClick={() => cmd({ t: 'sceneReleaseAll' })}><Icon n="stop" /></button>
+          <button className={'tb' + (playing ? ' on' : '')} title={playing ? 'หยุดชั่วคราว (P)' : 'เล่นไทม์ไลน์อัตโนมัติจนจบ (P)'} disabled={!cues}
+            onClick={() => cmd({ t: playing ? 'cuePause' : 'cuePlay' })}><Icon n={playing ? 'pause' : 'play'} /></button>
+          <button className="tb go" title="ข้ามไปคิวถัดไปทันที (Space)" disabled={!cues || cue >= cues - 1} onClick={() => cmd({ t: 'cueGo' })}>GO<Icon n="next" /></button>
+          <button className="tb" title="หยุดและปล่อยไฟทั้งหมด" disabled={!anyOn && !playing && cue < 0} onClick={() => cmd({ t: 'cueStop' })}><Icon n="stop" /></button>
         </div>
         <div className="tright dim" style={{ overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
           {nextName ? <>ถัดไป: <span style={{ color: 'var(--text)', marginLeft: 4 }}>{nextName}</span></> : ''}
@@ -55,18 +59,21 @@ export function ProgramMonitor() {
   );
 }
 
-/** แถบความคืบหน้าของการเฟดคิวปัจจุบัน */
+/** แถบความคืบหน้าของคิวปัจจุบัน: ส่วนเข้ม = ช่วงเฟด · เส้น = ตำแหน่งตอนนี้ */
 function CueBar() {
-  const level = useApp(s => {
-    const q = s.show?.cues[s.frame?.cue ?? -1]; if (!q || !s.show) return 0;
-    const slot = s.show.scenes.findIndex(x => x?.id === q.scene);
-    return Math.round((s.frame?.levels[slot] ?? 0) * 100) / 100;
-  });
+  const t = useApp(s => {
+    const q = s.show?.cues[s.frame?.cue ?? -1]; if (!q || !s.show) return null;
+    const { fade, dur } = cueTiming(s.show, q);
+    return { p: Math.min(1, (s.frame?.cueT ?? 0) / dur), f: fade / dur, left: Math.max(0, dur - (s.frame?.cueT ?? 0)) };
+  }, shallow);
+  const playing = useApp(s => s.frame?.playing ?? false);
+  const p = t?.p ?? 0;
   return (
-    <div className="cuebar" title="ความคืบหน้าการเฟดของคิวปัจจุบัน">
-      {[0, 25, 50, 75].map(p => <span key={p} className="tick" style={{ left: `${p}%` }}>{p}%</span>)}
-      <div className="fill" style={{ width: `${level * 100}%` }} />
-      <div className="ph-line" style={{ left: `calc(${level * 100}% - 1px)` }} />
+    <div className="cuebar" title="ความคืบหน้าของคิวปัจจุบัน (ส่วนเข้ม = ช่วงเฟด)">
+      {t && <div className="fadezone" style={{ width: `${t.f * 100}%` }} />}
+      <div className="fill" style={{ width: `${p * 100}%` }} />
+      <div className="ph-line" style={{ left: `calc(${p * 100}% - 1px)` }} />
+      {t && <span className="left">{playing ? `ไปคิวถัดไปใน ${t.left.toFixed(1)} วิ` : t.p >= 1 ? 'จบคิวนี้แล้ว' : 'หยุดอยู่ · กด ▶ เพื่อเล่นต่อ'}</span>}
     </div>
   );
 }

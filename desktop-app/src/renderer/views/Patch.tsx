@@ -76,7 +76,7 @@ export function Patch() {
                   <td key={k}><NumCell value={f[k]} step={step} disabled={(k === 'spread' && f.count < 2)} onCommit={v => upd(f, { [k]: v })} /></td>
                 ))}
                 <td style={{ whiteSpace: 'nowrap' }}>
-                  <button className="btn sm ghost" title="ส่องดวงนี้ดวงเดียวเต็มดวง" onClick={() => { cmd({ t: 'testFixture', id: f.id }); cmd({ t: 'test', mode: 'fixture' }); set({ tab: 'output' }); }}>ทดสอบ</button>{' '}
+                  <button className="btn sm ghost" title="ส่องดวงนี้ดวงเดียวเต็มดวง" onClick={() => { cmd({ t: 'testFixture', id: f.id }); cmd({ t: 'test', mode: 'fixture' }); toast(`ส่อง “${f.name}” ดวงเดียวเต็มดวง · กด “กลับโชว์ปกติ” ที่แถบสีเหลืองด้านบนเมื่อเสร็จ`); }}>ทดสอบ</button>{' '}
                   <button className="btn ghost sm icon" title="ลบ" onClick={async () => { if (await confirmBox(`ลบ “${f.name}”?`, 'ค่าของไฟนี้ในทุกซีนจะถูกลบด้วย', 'ลบ', true)) cmd({ t: 'fixtureRemove', id: f.id }); }}>✕</button>
                 </td>
               </tr>

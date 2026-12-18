@@ -2,8 +2,8 @@
 // ไม่พึ่ง Electron/หน้าจอ จึงทดสอบได้ด้วย unit test และทำงานต่อได้แม้หน้าจอค้าง
 import { hsv, lerp, lerpRGB, rotateHue, warmth } from './color';
 import { panLimit, profileOf, TILT_MAX, TILT_MIN } from './profiles';
-import { cleanFixture, clamp, defaultFixtures, demoScenes, facing, nextFreeAddress, channelCount, newId, WARM, ROOM } from './show';
-import type { Effect, Fixture, FxType, LiveFixture, LiveFrame, Look, RGB, Scene, Settings, Show, TestMode } from './types';
+import { cleanFixture, clamp, cueTiming, defaultFixtures, demoScenes, facing, nextFreeAddress, channelCount, newId, WARM, ROOM } from './show';
+import type { Effect, Fixture, FxType, LiveFixture, LiveFrame, Look, Movement, MoveType, RGB, Scene, Settings, Show, TestMode } from './types';
 import { SCENE_SLOTS } from './types';
 
 export type Command =
@@ -14,13 +14,15 @@ export type Command =
   | { t: 'panTilt'; pan: number; tilt: number } | { t: 'panTiltNudge'; dp: number; dt: number }
   | { t: 'aim'; x: number; y: number; z: number } | { t: 'aimPreset'; p: 'center' | 'floor' | 'fan' | 'home' }
   | { t: 'clearProgrammer' }
-  | { t: 'fxStart'; type: FxType } | { t: 'fxStop' } | { t: 'bpm'; v: number } | { t: 'tap' }
-  | { t: 'sceneRecord'; slot: number } | { t: 'sceneToggle'; slot: number } | { t: 'sceneRelease'; slot: number }
+  | { t: 'fxStart'; type: FxType } | { t: 'fxStop' }
+  | { t: 'moveStart'; type: MoveType } | { t: 'moveStop' } | { t: 'moveSet'; speed?: number; size?: number; spread?: boolean } | { t: 'bpm'; v: number } | { t: 'tap' }
+  | { t: 'sceneRecord'; slot: number; name?: string } | { t: 'sceneToggle'; slot: number } | { t: 'sceneRelease'; slot: number }
   | { t: 'sceneReleaseAll' } | { t: 'sceneEdit'; slot: number; name?: string; fade?: number }
   | { t: 'sceneDelete'; slot: number } | { t: 'sceneMove'; from: number; to: number } | { t: 'sceneLoadDemo' }
-  | { t: 'cueAdd'; slot: number } | { t: 'cueRemove'; index: number } | { t: 'cueMove'; from: number; to: number }
-  | { t: 'cueEdit'; index: number; fade: number | null }
+  | { t: 'cueAdd'; slot: number; index?: number } | { t: 'cueRemove'; index: number } | { t: 'cueMove'; from: number; to: number }
+  | { t: 'cueEdit'; index: number; fade?: number | null; hold?: number | null }
   | { t: 'cueGo' } | { t: 'cueBack' } | { t: 'cueJump'; index: number }
+  | { t: 'cuePlay' } | { t: 'cuePause' } | { t: 'cueStop' } | { t: 'cueSeek'; time: number }
   | { t: 'gm'; v: number } | { t: 'blackout'; on?: boolean } | { t: 'flash'; on: boolean } | { t: 'strobe'; on: boolean }
   | { t: 'fixtureAdd'; profile: string } | { t: 'fixtureUpdate'; id: number; patch: Partial<Fixture> }
   | { t: 'fixtureRemove'; id: number } | { t: 'patchReset' }
@@ -42,6 +44,8 @@ export class Engine {
   private order: number[] = [];
   private prog = new Map<number, Look>();
   private progFx: Effect | null = null;
+  private progMove: Movement | null = null;
+  private moveDefaults = { speed: 15, size: 30, spread: true };
   private selected = new Set<number>();
   private time = 0;
   private bpm = 120;
@@ -51,6 +55,8 @@ export class Engine {
   private flash = false;
   private strobe = false;
   private cue = -1;
+  private cueT = 0;
+  private playing = false;
   private test = { mode: 'off' as TestMode, channel: 1, value: 0, fixture: 0, values: new Uint8Array(513) };
   errors = 0;
 
@@ -67,6 +73,23 @@ export class Engine {
       this.level[s] = tg > this.level[s] ? Math.min(tg, this.level[s] + step) : Math.max(tg, this.level[s] - step);
     }
     this.order = this.order.filter(s => this.level[s] > 0 || this.target[s] > 0);
+    this.advance(dt);
+  }
+
+  /** เดินเวลาไทม์ไลน์: ครบความยาวคลิปแล้วไปคิวถัดไปเอง จนจบคิวสุดท้าย */
+  private advance(dt: number) {
+    const cues = this.show.cues;
+    if (this.cue < 0 || this.cue >= cues.length) { this.playing = false; return; }
+    this.cueT += dt;
+    // วนได้หลายคิวในรอบเดียว (คิวสั้นมาก) แต่ไม่เกินจำนวนคิว กันลูปไม่รู้จบ
+    for (let n = 0; this.playing && n < cues.length; n++) {
+      const d = cueTiming(this.show, cues[this.cue]).dur;
+      if (this.cueT < d) break;
+      if (this.cue >= cues.length - 1) { this.cueT = d; this.playing = false; break; }
+      const over = this.cueT - d;
+      this.cueJump(this.cue + 1);
+      this.cueT = over;
+    }
   }
 
   // ================= รวมชั้นต่าง ๆ =================
@@ -107,6 +130,13 @@ export class Engine {
     return list;
   }
 
+  private activeMoves(): { mv: Movement; w: number }[] {
+    const list: { mv: Movement; w: number }[] = [];
+    for (const s of this.order) { const sc = this.show.scenes[s]; if (sc?.move && this.level[s] > 0) list.push({ mv: sc.move, w: this.level[s] }); }
+    if (this.progMove) list.push({ mv: this.progMove, w: 1 });
+    return list;
+  }
+
   /** ค่าที่ออกจริงของแต่ละ UNIT (รวมเอฟเฟกต์ master blackout แฟลช สโตรบ) */
   compose(): LiveFixture[] {
     const fixtures = this.show.fixtures;
@@ -124,6 +154,15 @@ export class Engine {
         else if (fx.type === 'pulse') m = 0.15 + 0.85 * (0.5 + 0.5 * Math.cos(Math.PI * p));
         else if (fx.type === 'strobe') m = (p * 2) % 1 < 0.4 ? 1 : 0;
         o.i *= 1 + (m - 1) * w;
+      });
+    }
+    // การหมุนของ Beam: บวกเพิ่มจากทิศที่ตั้งไว้ ตามน้ำหนักของซีน
+    for (const { mv, w } of this.activeMoves()) {
+      const N = mv.fixtures.length, cyc = this.time * mv.speed / 60;
+      mv.fixtures.forEach((id, j) => {
+        const k = index.get(id); if (k === undefined) return;
+        const [dp, dt] = moveOffset(mv, 2 * Math.PI * (cyc + (mv.spread && N > 1 ? j / N : 0)));
+        out[k].pan += dp * w; out[k].tilt += dt * w;
       });
     }
     const strobeOn = (this.time * 10) % 1 < 0.5;
@@ -163,8 +202,9 @@ export class Engine {
       sel,
       fx: live, dmx,
       levels: Array.from(this.level, v => Math.round(v * 100) / 100),
-      selected: [...this.selected], prog: [...this.prog.keys()], progFx: this.progFx,
+      selected: [...this.selected], prog: [...this.prog.keys()], progFx: this.progFx, progMove: this.progMove,
       gm: this.gm, blackout: this.blackout, flash: this.flash, strobe: this.strobe, bpm: this.bpm, cue: this.cue,
+      cueT: Math.round(this.cueT * 100) / 100, playing: this.playing,
       test: { mode: this.test.mode, channel: this.test.channel, value: this.test.value, fixture: this.test.fixture },
       errors: this.errors,
     };
@@ -223,7 +263,7 @@ export class Engine {
         });
         return;
       }
-      case 'clearProgrammer': this.prog.clear(); this.progFx = null; return;
+      case 'clearProgrammer': this.prog.clear(); this.progFx = null; this.progMove = null; return;
 
       // ----- เอฟเฟกต์ -----
       case 'fxStart': {
@@ -232,6 +272,20 @@ export class Engine {
         return;
       }
       case 'fxStop': this.progFx = null; return;
+      case 'moveStart': {
+        const ids = this.selectedMH().map(f => f.id);
+        if (ids.length) this.progMove = { type: c.type, ...this.moveDefaults, fixtures: ids };
+        return;
+      }
+      case 'moveStop': this.progMove = null; return;
+      case 'moveSet': {
+        const d = this.moveDefaults;
+        if (c.speed !== undefined && Number.isFinite(c.speed)) d.speed = clamp(c.speed, 1, 120);
+        if (c.size !== undefined && Number.isFinite(c.size)) d.size = clamp(c.size, 2, 120);
+        if (c.spread !== undefined) d.spread = !!c.spread;
+        if (this.progMove) Object.assign(this.progMove, d);
+        return;
+      }
       case 'bpm': this.setBpm(c.v); return;
       case 'tap': {
         const now = this.time;
@@ -242,7 +296,7 @@ export class Engine {
       }
 
       // ----- ซีน -----
-      case 'sceneRecord': return this.record(c.slot);
+      case 'sceneRecord': return this.record(c.slot, c.name);
       case 'sceneToggle': {
         if (!S.scenes[c.slot]) return;
         if (this.target[c.slot] > 0) this.release(c.slot);
@@ -250,7 +304,7 @@ export class Engine {
         return;
       }
       case 'sceneRelease': this.release(c.slot); return;
-      case 'sceneReleaseAll': for (const s of [...this.order]) this.release(s); this.cue = -1; return;
+      case 'sceneReleaseAll': for (const s of [...this.order]) this.release(s); this.cue = -1; this.cueT = 0; this.playing = false; return;
       case 'sceneEdit': {
         const s = S.scenes[c.slot]; if (!s) return;
         if (c.name !== undefined) s.name = (c.name.trim() || s.name).replace(/[<>]/g, '').slice(0, 24);
@@ -277,13 +331,52 @@ export class Engine {
       }
 
       // ----- Cue list -----
-      case 'cueAdd': { const s = S.scenes[c.slot]; if (!s) return; S.cues.push({ scene: s.id }); return this.changed(); }
-      case 'cueRemove': if (S.cues[c.index]) { S.cues.splice(c.index, 1); if (this.cue >= S.cues.length) this.cue = S.cues.length - 1; this.changed(); } return;
-      case 'cueMove': {
-        if (!S.cues[c.from] || c.to < 0 || c.to >= S.cues.length) return;
-        const [q] = S.cues.splice(c.from, 1); S.cues.splice(c.to, 0, q); return this.changed();
+      case 'cueAdd': {
+        const s = S.scenes[c.slot]; if (!s) return;
+        const at = c.index === undefined || !Number.isInteger(c.index) ? S.cues.length : clamp(c.index, 0, S.cues.length);
+        S.cues.splice(at, 0, { scene: s.id });
+        if (this.cue >= at) this.cue++;
+        return this.changed();
       }
-      case 'cueEdit': { const q = S.cues[c.index]; if (!q) return; if (c.fade === null) delete q.fade; else q.fade = clamp(c.fade, 0, 60); return this.changed(); }
+      case 'cueRemove': {
+        if (!S.cues[c.index]) return;
+        S.cues.splice(c.index, 1);
+        if (c.index < this.cue) this.cue--;
+        else if (c.index === this.cue) { this.cueT = 0; if (this.cue >= S.cues.length) { this.cue = S.cues.length - 1; this.playing = false; } }
+        return this.changed();
+      }
+      case 'cueMove': {
+        if (!S.cues[c.from] || !Number.isInteger(c.to) || c.to < 0 || c.to >= S.cues.length || c.from === c.to) return;
+        const [q] = S.cues.splice(c.from, 1); S.cues.splice(c.to, 0, q);
+        // คิวที่กำลังเล่นตามไปตำแหน่งใหม่ ไม่กระโดดไปเล่นคิวอื่น
+        if (this.cue === c.from) this.cue = c.to;
+        else if (c.from < this.cue && c.to >= this.cue) this.cue--;
+        else if (c.from > this.cue && c.to <= this.cue) this.cue++;
+        return this.changed();
+      }
+      case 'cueEdit': {
+        const q = S.cues[c.index]; if (!q) return;
+        if (c.fade === null) delete q.fade; else if (c.fade !== undefined && Number.isFinite(c.fade)) q.fade = round3(clamp(c.fade, 0, 60));
+        if (c.hold === null) delete q.hold; else if (c.hold !== undefined && Number.isFinite(c.hold)) q.hold = round3(clamp(c.hold, 0, 600));
+        return this.changed();
+      }
+      case 'cuePlay': {
+        const n = S.cues.length; if (!n) return;
+        const ended = this.cue >= n - 1 && this.cueT >= cueTiming(S, S.cues[n - 1]).dur;
+        if (this.cue < 0 || this.cue >= n || ended) this.cueJump(0);
+        this.playing = true; return;
+      }
+      case 'cuePause': this.playing = false; return;
+      case 'cueSeek': {
+        // ลากหัวเล่น: ไปคิวที่เวลานั้น แล้วตั้งเวลาในคิวตามตำแหน่ง
+        if (!S.cues.length || !Number.isFinite(c.time)) return;
+        let t = Math.max(0, c.time), k = 0;
+        for (; k < S.cues.length - 1; k++) { const d = cueTiming(S, S.cues[k]).dur; if (t < d) break; t -= d; }
+        if (k !== this.cue) this.cueJump(k);
+        this.cueT = Math.min(t, cueTiming(S, S.cues[k]).dur);
+        return;
+      }
+      case 'cueStop': this.playing = false; for (const s of [...this.order]) this.release(s); this.cue = -1; this.cueT = 0; return;
       case 'cueGo': return this.cueJump(this.cue + 1);
       case 'cueBack': return this.cueJump(this.cue - 1);
       case 'cueJump': return this.cueJump(c.index);
@@ -314,7 +407,12 @@ export class Engine {
       }
       case 'fixtureRemove': {
         S.fixtures = S.fixtures.filter(f => f.id !== c.id);
-        for (const s of S.scenes) if (s) { delete s.looks[c.id]; if (s.fx) { s.fx.fixtures = s.fx.fixtures.filter(x => x !== c.id); if (!s.fx.fixtures.length) delete s.fx; } }
+        for (const s of S.scenes) if (s) {
+          delete s.looks[c.id];
+          if (s.fx) { s.fx.fixtures = s.fx.fixtures.filter(x => x !== c.id); if (!s.fx.fixtures.length) delete s.fx; }
+          if (s.move) { s.move.fixtures = s.move.fixtures.filter(x => x !== c.id); if (!s.move.fixtures.length) delete s.move; }
+        }
+        if (this.progMove) { this.progMove.fixtures = this.progMove.fixtures.filter(x => x !== c.id); if (!this.progMove.fixtures.length) this.progMove = null; }
         this.prog.delete(c.id); this.selected.delete(c.id);
         if (this.progFx) { this.progFx.fixtures = this.progFx.fixtures.filter(x => x !== c.id); if (!this.progFx.fixtures.length) this.progFx = null; }
         return this.changed();
@@ -323,7 +421,8 @@ export class Engine {
         S.fixtures = defaultFixtures();
         const ids = new Set(S.fixtures.map(f => f.id));
         for (const s of S.scenes) if (s) for (const k of Object.keys(s.looks)) if (!ids.has(+k)) delete s.looks[+k];
-        this.prog.clear(); this.progFx = null; this.selected.clear();
+        for (const s of S.scenes) if (s?.move) { s.move.fixtures = s.move.fixtures.filter(x => ids.has(x)); if (!s.move.fixtures.length) delete s.move; }
+        this.prog.clear(); this.progFx = null; this.progMove = null; this.selected.clear();
         return this.changed();
       }
 
@@ -346,7 +445,7 @@ export class Engine {
   load(show: Show) {
     this.show = show;
     this.level.fill(0); this.target.fill(0); this.order = [];
-    this.prog.clear(); this.progFx = null; this.selected.clear(); this.cue = -1;
+    this.prog.clear(); this.progFx = null; this.progMove = null; this.selected.clear(); this.cue = -1; this.cueT = 0; this.playing = false;
     this.changed();
   }
 
@@ -383,19 +482,21 @@ export class Engine {
     const cues = this.show.cues;
     if (!cues.length || index < 0 || index >= cues.length) return;
     const q = cues[index], slot = this.show.scenes.findIndex(s => s?.id === q.scene);
-    if (slot < 0) return;
+    this.cue = index; this.cueT = 0;
+    if (slot < 0) return;   // ซีนหาย: นับเวลาต่อไปได้ ไม่ค้างกลางไทม์ไลน์
     const fade = q.fade ?? this.show.scenes[slot]!.fade;
     for (const o of this.order) if (o !== slot) this.release(o, fade);
     this.activate(slot, fade);
-    this.cue = index;
   }
 
-  private record(slot: number) {
+  /** บันทึก "ภาพที่เห็นบนเวที" (ไฟที่ติดอยู่ + ที่ปรับใน programmer) เป็นซีน */
+  private record(slot: number, name?: string) {
     if (!inSlot(slot)) return;
     const S = this.show;
-    const ids = this.prog.size ? [...this.prog.keys()] : [...this.selected];
-    if (!ids.length) return;
     const cur = this.currentOf();
+    let ids = S.fixtures.filter(f => this.prog.has(f.id) || !!this.progMove?.fixtures.includes(f.id) || (cur.get(f.id)?.i ?? 0) > 0.001).map(f => f.id);
+    if (!ids.length) ids = [...this.selected];
+    if (!ids.length) return;
     const looks: Record<number, Look> = {};
     for (const f of S.fixtures) {
       if (!ids.includes(f.id)) continue;
@@ -405,21 +506,43 @@ export class Engine {
       looks[f.id] = l;
     }
     const old = S.scenes[slot];
-    const s: Scene = { id: old?.id ?? newId(), name: old?.name ?? `ซีน ${slot + 1}`, fade: old?.fade ?? S.settings.fade, looks };
-    if (this.progFx) {
-      const fx = { ...this.progFx, fixtures: this.progFx.fixtures.filter(id => looks[id]) };
+    const nm = name?.replace(/[<>]/g, '').trim().slice(0, 24);
+    const s: Scene = { id: old?.id ?? newId(), name: nm || old?.name || `ซีน ${slot + 1}`, fade: old?.fade ?? S.settings.fade, looks };
+    // เอฟเฟกต์: ของ programmer ก่อน ไม่มีก็ใช้ของซีนบนสุดที่เปิดอยู่
+    let src = this.progFx;
+    if (!src) for (const o of [...this.order].reverse()) { const f = S.scenes[o]?.fx; if (f && this.level[o] > 0.5 && o !== slot) { src = f; break; } }
+    if (src) {
+      const fx = { ...src, fixtures: src.fixtures.filter(id => looks[id]) };
       if (fx.fixtures.length) s.fx = fx;
+    }
+    // การหมุน: ของ programmer ก่อน ไม่มีก็ใช้ของซีนบนสุดที่เปิดอยู่
+    let mv = this.progMove;
+    if (!mv) for (const o of [...this.order].reverse()) { const m = S.scenes[o]?.move; if (m && this.level[o] > 0.5 && o !== slot) { mv = m; break; } }
+    if (mv) {
+      const m = { ...mv, fixtures: mv.fixtures.filter(id => looks[id]) };
+      if (m.fixtures.length) s.move = m;
     }
     S.scenes[slot] = s;
     // เปิดซีนใหม่ทันทีแล้วล้าง programmer: ภาพบนเวทีไม่กระโดด
     this.order = this.order.filter(x => x !== slot); this.order.push(slot);
     this.level[slot] = this.target[slot] = 1; this.rate[slot] = s.fade > 0 ? 1 / s.fade : Infinity;
-    this.prog.clear(); this.progFx = null;
+    this.prog.clear(); this.progFx = null; this.progMove = null;
     this.changed();
   }
 }
 
 // ---------- ฟังก์ชันช่วย ----------
+/** ระยะเลื่อน pan/tilt (องศา) ของท่าหมุนที่มุม a (เรเดียน) */
+export function moveOffset(m: Movement, a: number): [number, number] {
+  const r = m.size;
+  switch (m.type) {
+    case 'circle': return [r * Math.cos(a), r * 0.6 * Math.sin(a)];
+    case 'pan': return [r * Math.sin(a), 0];
+    case 'tilt': return [0, r * 0.6 * Math.sin(a)];
+    case 'eight': return [r * Math.sin(a), r * 0.45 * Math.sin(2 * a)];
+  }
+}
+
 const round3 = (v: number) => Math.round(v * 1000) / 1000;
 const inSlot = (s: number) => Number.isInteger(s) && s >= 0 && s < SCENE_SLOTS;
 

@@ -1,9 +1,9 @@
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { fromHex, shownColor, toHex } from '../../core/color';
 import { panLimit, profileOf, TILT_MAX, TILT_MIN } from '../../core/profiles';
 import { groupsOf, WARM } from '../../core/show';
-import type { FxType, RGB } from '../../core/types';
-import { cmd, sameArr, set, shallow, useApp } from '../store';
+import type { FxType, MoveType, RGB } from '../../core/types';
+import { canRecord, cmd, sameArr, saveScene, set, shallow, useApp } from '../store';
 import { Group, Icon, Panel, Scrub, Slider } from '../ui';
 
 const NONE: never[] = [];
@@ -11,6 +11,7 @@ const PRESETS: [string, RGB][] = [
   ['แดง', [255, 30, 30]], ['ส้ม', [255, 120, 20]], ['เหลือง', [255, 190, 20]], ['เขียว', [40, 255, 80]], ['ฟ้า', [40, 200, 255]],
   ['น้ำเงิน', [50, 90, 255]], ['ม่วง', [160, 60, 255]], ['ชมพู', [255, 60, 180]], ['ขาวนวล', WARM], ['ขาวเย็น', [200, 220, 255]], ['ขาว', [255, 255, 255]],
 ];
+const MOVES: [MoveType, string][] = [['circle', 'วงกลม'], ['pan', 'ส่ายซ้าย-ขวา'], ['tilt', 'ก้ม-เงย'], ['eight', 'เลขแปด']];
 const FX: [FxType, string][] = [['chase', 'วิ่งไล่'], ['wave', 'คลื่น'], ['pulse', 'หายใจ'], ['rainbow', 'สายรุ้ง'], ['strobe', 'กระพริบ']];
 
 export function Programmer() {
@@ -20,7 +21,12 @@ export function Programmer() {
   const sel = useApp(s => s.frame?.sel ?? null, (a, b) => JSON.stringify(a) === JSON.stringify(b));
   const fx = useApp(s => s.frame?.progFx ?? null, (a, b) => a?.type === b?.type && a?.bpm === b?.bpm);
   const bpm = useApp(s => s.frame?.bpm ?? 120);
+  const move = useApp(s => s.frame?.progMove ?? null, (a, b) => JSON.stringify(a) === JSON.stringify(b));
+  const [mvLocal, setMvLocal] = useState({ speed: 15, size: 30, spread: true });
+  const mv = move ?? mvLocal;
+  const setMv = (p: Partial<typeof mvLocal>) => { setMvLocal(m => ({ ...m, ...p })); cmd({ t: 'moveSet', ...p }); };
   const record = useApp(s => s.record);
+  const can = useApp(canRecord);
   const aim = useApp(s => s.aim);
   const sendMH = useApp(s => s.show?.settings.sendUnverified ?? false);
   const groups = useMemo(() => groupsOf(fixtures), [fixtures]);
@@ -87,6 +93,25 @@ export function Programmer() {
           </Group>
         )}
 
+        <Group title={<><Icon n="refresh" size={13} />การหมุน Beam</>} disabled={!hasMH && !move}
+          right={move ? <button className="lnk" style={{ color: '#ff8a8f' }} onClick={() => cmd({ t: 'moveStop' })}>หยุด</button> : !hasMH ? <span className="dim">เลือกไฟ Beam ก่อน</span> : null}>
+          <div className="fxbtns">
+            {MOVES.map(([t, name]) => (
+              <button key={t} className={'btn' + (move?.type === t ? ' on' : '')} title={`${name} — บันทึกเป็นซีนได้`}
+                onClick={() => (move?.type === t ? cmd({ t: 'moveStop' }) : (cmd({ t: 'moveSet', ...mvLocal }), cmd({ t: 'moveStart', type: t })))}>{name}</button>
+            ))}
+          </div>
+          <div className="prop"><span>ความเร็ว</span><Slider value={mv.speed} min={1} max={60} onChange={v => setMv({ speed: v })} />
+            <Scrub value={mv.speed} min={1} max={120} unit=" รอบ/นาที" onChange={v => setMv({ speed: v })} /></div>
+          <div className="prop"><span>ขนาด</span><Slider value={mv.size} min={2} max={90} onChange={v => setMv({ size: v })} />
+            <Scrub value={mv.size} min={2} max={120} unit="°" onChange={v => setMv({ size: v })} /></div>
+          <div className="prop"><span>จังหวะดวง</span>
+            <div className="seg">
+              <button className={mv.spread ? '' : 'on'} onClick={() => setMv({ spread: false })}>พร้อมกัน</button>
+              <button className={mv.spread ? 'on' : ''} onClick={() => setMv({ spread: true })}>ไล่กัน</button>
+            </div><span /></div>
+        </Group>
+
         <Group title={<><Icon n="wave" size={13} />เอฟเฟกต์</>}
           right={fx ? <button className="lnk" style={{ color: '#ff8a8f' }} onClick={() => cmd({ t: 'fxStop' })}>หยุด</button> : null}>
           <div className="fxbtns">
@@ -101,11 +126,19 @@ export function Programmer() {
         </Group>
       </div>
       <div className="progfoot">
-        <button className={'btn rec' + (record ? ' on' : '')} disabled={!record && none && !prog.length}
-          onClick={() => set({ record: !record, bottom: 'scenes' })}>
-          <Icon n="rec" size={12} />{record ? 'คลิกช่องซีนที่จะบันทึก…' : 'บันทึกเป็นซีน'}
-        </button>
-        <button className="btn" disabled={!prog.length && !fx} onClick={() => { cmd({ t: 'clearProgrammer' }); set({ record: false }); }}>ล้าง</button>
+        {record ? (
+          <button className="btn rec on" onClick={() => set({ record: false })} title="Esc = ยกเลิก">
+            <Icon n="rec" size={12} />คลิกช่องซีนที่จะบันทึกลง… (ยกเลิก)
+          </button>
+        ) : (
+          <>
+            <button className="btn rec" disabled={!can} onClick={() => void saveScene()} title="บันทึกภาพบนเวทีตอนนี้ลงช่องว่างถัดไป (คีย์ R)">
+              <Icon n="rec" size={12} />บันทึกเป็นซีนใหม่
+            </button>
+            <button className="btn" disabled={!can} onClick={() => set({ record: true, bottom: 'scenes' })} title="เลือกช่องเอง หรือบันทึกทับซีนเดิม">เลือกช่อง…</button>
+          </>
+        )}
+        <button className="btn" disabled={!prog.length && !fx && !move} onClick={() => { cmd({ t: 'clearProgrammer' }); set({ record: false }); }}>ล้าง</button>
       </div>
     </Panel>
   );

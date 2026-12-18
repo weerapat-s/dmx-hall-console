@@ -5,6 +5,8 @@ import { useRef, useState, type ReactNode } from 'react';
 const P: Record<string, ReactNode> = {
   play: <path d="M5 3.5v9l7.5-4.5z" fill="currentColor" stroke="none" />,
   back: <><path d="M4 3.5v9" /><path d="M12 3.5v9L5.5 8z" fill="currentColor" stroke="none" /></>,
+  pause: <><rect x="4" y="3.5" width="2.8" height="9" rx=".6" fill="currentColor" stroke="none" /><rect x="9.2" y="3.5" width="2.8" height="9" rx=".6" fill="currentColor" stroke="none" /></>,
+  next: <><path d="M12 3.5v9" /><path d="M4 3.5v9L10.5 8z" fill="currentColor" stroke="none" /></>,
   stop: <rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor" stroke="none" />,
   rec: <circle cx="8" cy="8" r="4.5" fill="currentColor" stroke="none" />,
   cube: <><path d="M8 1.8 14 5v6l-6 3.2L2 11V5z" /><path d="M2 5l6 3.2L14 5M8 8.2v6" /></>,

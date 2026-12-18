@@ -66,6 +66,21 @@ export interface Effect {
   fixtures: number[];
 }
 
+/** ท่าการหมุนของ Beam (Moving Head) */
+export type MoveType = 'circle' | 'pan' | 'tilt' | 'eight';
+
+export interface Movement {
+  type: MoveType;
+  /** รอบต่อนาที */
+  speed: number;
+  /** ขนาดการส่าย (องศา) */
+  size: number;
+  /** true = แต่ละดวงไล่กัน · false = หมุนพร้อมกัน */
+  spread: boolean;
+  /** id ของ Beam ตามลำดับ */
+  fixtures: number[];
+}
+
 export interface Scene {
   id: string;
   name: string;
@@ -73,13 +88,19 @@ export interface Scene {
   fade: number;
   looks: Record<number, Look>;
   fx?: Effect;
+  move?: Movement;
 }
 
 export interface Cue {
   scene: string;
   /** เวลาเฟด (ไม่กำหนด = ใช้ของซีน) */
   fade?: number;
+  /** ค้างไว้กี่วินาทีหลังเฟดเสร็จ ก่อนเล่นคิวถัดไปอัตโนมัติ (ไม่กำหนด = DEFAULT_HOLD) */
+  hold?: number;
 }
+
+/** เวลาค้างเริ่มต้นของคิว (วินาที) */
+export const DEFAULT_HOLD = 4;
 
 export type BoardId = 'uno' | 'esp32';
 
@@ -128,12 +149,17 @@ export interface LiveFrame {
   /** ค่าปัจจุบันของไฟดวงแรกที่เลือก (ก่อน master/เอฟเฟกต์) ใช้แสดงบนแถบปรับ */
   sel: LiveFixture | null;
   progFx: Effect | null;
+  progMove: Movement | null;
   gm: number;
   blackout: boolean;
   flash: boolean;
   strobe: boolean;
   bpm: number;
   cue: number;
+  /** เวลาที่ผ่านไปในคิวปัจจุบัน (วินาที) */
+  cueT: number;
+  /** กำลังเล่นไทม์ไลน์อัตโนมัติ */
+  playing: boolean;
   test: { mode: TestMode; channel: number; value: number; fixture: number };
   /** ข้อผิดพลาดของลูปคุมไฟ (ควรเป็น 0) */
   errors: number;

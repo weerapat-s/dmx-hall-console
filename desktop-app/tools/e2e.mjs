@@ -75,11 +75,11 @@ try {
   const d2 = await appDmx();
   check('Programmer: PAR หน้าซ้าย 60% สีเขียว', d2[209] === 153 && d2[210] === 40 && d2[211] === 255, `[${d2.slice(209, 213)}]`);
 
-  // บันทึกเป็นซีนใหม่ลงช่อง 9
+  // ปุ่ม "บันทึกเป็นซีนใหม่" → ตั้งชื่อ → ลงช่องว่างถัดไป (ช่อง 9)
   await ev('[...document.querySelectorAll(".progfoot .btn")][0].click()');
-  await sleep(100);
-  await ev('document.querySelectorAll(".pad")[8].click()');
-  check('บันทึกซีนลงช่อง 9', await until('!!window.__dmx().show.scenes[8] && window.__dmx().show.scenes[8].looks[14]?.i === 0.6', 3000));
+  check('กล่องตั้งชื่อซีนขึ้น', await until('!!document.querySelector(".modal input")', 2000));
+  await ev(`(() => { const i = document.querySelector('.modal input'); i.value = 'เขียวใหม่'; document.querySelector('.modal').requestSubmit(); })()`);
+  check('บันทึกซีนลงช่อง 9', await until('!!window.__dmx().show.scenes[8] && window.__dmx().show.scenes[8].looks[14]?.i === 0.6 && window.__dmx().show.scenes[8].name === "เขียวใหม่"', 3000));
   check('บันทึกแล้วภาพไม่กระโดด', (await appDmx())[209] === 153);
 
   // คลิกขวา → เปลี่ยนชื่อซีนผ่านกล่องข้อความ
@@ -116,6 +116,17 @@ try {
   await sleep(2600);
   const d3 = await appDmx();
   check('คิว 2 (พิธีกร): Molefay ติด, PAR ดับ', d3[241] === 255 && d3[177] === 0, `mole=${d3[241]} par=${d3[177]}`);
+
+  // ไทม์ไลน์: กด P เล่นเองจนจบคิวสุดท้าย
+  await ev(`window.api.send({ t: 'cueStop' })`);
+  await ev(`window.api.send({ t: 'cueAdd', slot: 1 })`);
+  await sleep(100);
+  for (let i = 0; i < 3; i++) await ev(`window.api.send({ t: 'cueEdit', index: ${i}, fade: 0.2, hold: 0.6 })`);
+  await key('p', 'keydown', 'KeyP');
+  check('P = เริ่มเล่นไทม์ไลน์', await until('window.__dmx().frame.playing === true', 2000));
+  check('เล่นจนจบคิวสุดท้ายเอง', await until('window.__dmx().frame.cue === 2 && window.__dmx().frame.playing === false', 6000), `cue=${await ev('window.__dmx().frame.cue')}`);
+  await sleep(400);
+  check('จบแล้วค้างภาพคิวสุดท้าย (เวทีแดง)', (await appDmx())[177] === 255 && (await appDmx())[178] === 255);
 
   // โหมดทดสอบทีละช่อง
   await ev(`window.api.send({ t: 'test', mode: 'channel' })`);
